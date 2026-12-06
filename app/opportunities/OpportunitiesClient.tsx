@@ -70,14 +70,14 @@ const copy: Record<Locale, {
     viewToday: "오늘의 공고 보기", registerSoon: "공고 등록하기 · 준비 중",
     statLabel: "지금 열려 있는 기회", statBreakdown: (a, c, g) => `마감 임박 ${a} · 오디션 ${c} · 지원사업 ${g}`,
     quickKicker: "QUICK FIND", quickTitle: "분야별로 빠르게 찾기",
-    listKicker: "OPEN CALLS", listTitle: "지금 열려 있는 기회", countSuffix: (n) => `${n}개의 공고`,
+    listKicker: "OPEN CALLS", listTitle: "예술인 기회", countSuffix: (n) => `${n}개의 공고`,
     searchPlaceholder: "공고 제목, 기관명으로 검색",
     moreFilters: "지역·대상·상태", closeFilters: "필터 닫기",
     regionAll: "전체 지역", regionLabel: "지역", audienceAll: "전체 대상", audienceLabel: "대상", statusLabel: "상태",
     statusAll: "전체 상태", statusOpen: "접수 중·예정", statusClosed: "마감",
     applyFilters: "결과 보기", resetFilters: "초기화",
     regionMeta: "지역", periodMeta: "접수 기간", deadlineMeta: "마감",
-    permanent: "상시 모집", dday: "D-day", closed: "마감", deadlineFrom: (s) => `${s}부터`, announcedLater: "별도 안내",
+    permanent: "상시 모집", dday: "D-day", closed: "마감", deadlineFrom: (s) => `${s}까지`, announcedLater: "별도 안내",
     save: "저장", saved: "저장됨", detail: "상세보기", viewSource: "원문 공고 보기 ↗", viewClosed: "마감 공고 확인",
     emptyTitle: "조건에 맞는 기회가 아직 없습니다.", emptyBody: "다른 카테고리나 필터를 확인해 보세요.", emptyReset: "필터 초기화",
     collabKicker: "COLLABORATION", collabTitle: "협업 피드", collabSub: "POPOK 아티스트의 제안",
@@ -91,14 +91,14 @@ const copy: Record<Locale, {
     viewToday: "See today's postings", registerSoon: "Submit a posting · Coming soon",
     statLabel: "Open opportunities right now", statBreakdown: (a, c, g) => `${a} closing soon · ${c} auditions · ${g} grants`,
     quickKicker: "QUICK FIND", quickTitle: "Browse by category",
-    listKicker: "OPEN CALLS", listTitle: "Open opportunities", countSuffix: (n) => `${n} postings`,
+    listKicker: "OPEN CALLS", listTitle: "Artist opportunities", countSuffix: (n) => `${n} postings`,
     searchPlaceholder: "Search by title or organization",
     moreFilters: "Region · Audience · Status", closeFilters: "Close filters",
     regionAll: "All regions", regionLabel: "Region", audienceAll: "All audiences", audienceLabel: "Audience", statusLabel: "Status",
     statusAll: "All statuses", statusOpen: "Open · Upcoming", statusClosed: "Closed",
     applyFilters: "Show results", resetFilters: "Reset",
     regionMeta: "Region", periodMeta: "Application period", deadlineMeta: "Deadline",
-    permanent: "Ongoing", dday: "D-day", closed: "Closed", deadlineFrom: (s) => `From ${s}`, announcedLater: "To be announced",
+    permanent: "Ongoing", dday: "D-day", closed: "Closed", deadlineFrom: (s) => `Until ${s}`, announcedLater: "To be announced",
     save: "Save", saved: "Saved", detail: "View details", viewSource: "View original posting ↗", viewClosed: "View closed posting",
     emptyTitle: "No opportunities match these filters yet.", emptyBody: "Try a different category or filter.", emptyReset: "Reset filters",
     collabKicker: "COLLABORATION", collabTitle: "Collaboration feed", collabSub: "Proposals from POPOK artists",
@@ -118,7 +118,7 @@ function matchesFilter(item: Opportunity, filter: FilterKey) {
 
 export function getDeadlineState(deadline: string | undefined, locale: Locale, now = new Date()) {
   const t = copy[locale];
-  if (!deadline) return { label: t.permanent, expired: false };
+  if (!deadline) return { label: t.announcedLater, expired: false };
   const [year, month, day] = deadline.split("-").map(Number);
   const endDay = Date.UTC(year, month - 1, day);
   const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
@@ -153,10 +153,6 @@ export default function OpportunitiesClient({ locale, initialOpportunities, init
   }, []);
 
   const audienceOptions = useMemo(() => Array.from(new Set(initialOpportunities.flatMap((i) => i.targetAudience || []))).sort(), [initialOpportunities]);
-  const closingSoonCount = useMemo(() => initialOpportunities.filter((i) => i.isClosingSoon).length, [initialOpportunities]);
-  const auditionCount = useMemo(() => initialOpportunities.filter((i) => i.category === "actor").length, [initialOpportunities]);
-  const grantCount = useMemo(() => initialOpportunities.filter((i) => i.category === "grant" || i.category === "residency").length, [initialOpportunities]);
-
   const scored = useMemo(() => initialOpportunities.map((item) => ({ item, score: recommendationScore(item, viewerProfile) })), [initialOpportunities, viewerProfile]);
   const visible = useMemo(() => scored.filter(({ item, score }) => {
     const deadline = getDeadlineState(item.deadline, locale);
@@ -174,7 +170,7 @@ export default function OpportunitiesClient({ locale, initialOpportunities, init
     if (quick === "closing" && (!item.isClosingSoon || deadline.expired)) return false;
     if (quick === "new" && (daysOld < 0 || daysOld > 7)) return false;
     if (quick === "my-region" && (!viewerProfile?.region || normalizeRegion(item.location) !== normalizeRegion(viewerProfile.region))) return false;
-    if (quick === "recommended" && (score === null || score <= 0)) return false;
+    if (quick === "recommended" && (deadline.expired || score === null || score <= 0)) return false;
     if (search && !`${item.title} ${item.organization} ${item.description || ""} ${item.summary || ""} ${item.opportunityType || ""} ${(item.artGenres || []).join(" ")}`.toLocaleLowerCase("ko-KR").includes(search.toLocaleLowerCase("ko-KR"))) return false;
     return true;
   }).sort((a, b) => {
@@ -202,7 +198,8 @@ export default function OpportunitiesClient({ locale, initialOpportunities, init
   const requireRecommendation = (mode: "quick" | "sort") => {
     if (!userId) { router.push(`/auth?redirect=${encodeURIComponent(locale === "en" ? "/en/opportunities" : "/opportunities")}`); return; }
     if (!viewerProfile) { setNotice(locale === "ko" ? "프로필을 완성하면 맞춤 기회를 추천해드려요." : "Complete your profile to get tailored recommendations."); return; }
-    if (mode === "quick") setQuick("recommended"); else setSort("recommended");
+    if (mode === "quick") setQuick("recommended");
+    setSort("recommended");
     document.getElementById("opportunity-list")?.scrollIntoView({ behavior: "smooth" });
   };
 
@@ -238,45 +235,19 @@ export default function OpportunitiesClient({ locale, initialOpportunities, init
       <section className={styles.hero}>
         <div className={styles.heroInner}>
           <div className={styles.heroCopy}>
-            <div className={styles.eyebrowBadge}>
-              <span className={styles.eyebrowDot} />
-              <span className={styles.eyebrowText}>{t.eyebrow}</span>
-            </div>
-            <h1 className="display">
-              {locale === "ko" ? (
-                <>
-                  당신의 다음 무대를<br />
-                  <span className="seen-highlight">오늘 발견하세요.</span>
-                </>
-              ) : (
-                <>
-                  Find your next stage,<br />
-                  <span className="seen-highlight">today.</span>
-                </>
-              )}
+            <h1>{locale === "ko" ? "이번 주, " : "This week, "}<br />
+              <span>{locale === "ko" ? "당신의 다음 기회" : "your next opportunity"}</span>
             </h1>
-            <p className={styles.heroDescription}>
-              {t.heroDescription[0]}<br />{t.heroDescription[1]}
-            </p>
+            <p className={styles.heroDescription}>{locale === "ko" ? "공모와 지원사업의 모집 대상과 마감일을 확인하세요." : "Explore open calls, eligibility and deadlines."}</p>
             <div className={styles.heroActions}>
-              <a href="#opportunity-list" className={styles.primaryButton}>{t.viewToday} →</a>
-              <button type="button" className={styles.secondaryButton} disabled title={t.registerSoon}>{t.registerSoon}</button>
+              <a href="#opportunity-list" className={styles.primaryButton}>{locale === "ko" ? "공고 둘러보기" : "Browse opportunities"} ↓</a>
+              <button className={styles.matchAction} type="button" onClick={() => requireRecommendation("quick")}>{locale === "ko" ? "내 프로필로 추천 보기" : "Find my matches"}</button>
             </div>
-          </div>
-          <div className={styles.statCard}>
-            <span>{t.statLabel}</span><strong>{initialOpportunities.length}</strong>
-            <p>{t.statBreakdown(closingSoonCount, auditionCount, grantCount)}</p>
           </div>
         </div>
       </section>
 
       <div className={styles.content}>
-        <section className={styles.aiBanner} aria-labelledby="ai-recommend-title">
-          <div className={styles.aiIcon} aria-hidden="true">✦</div>
-          <div><p>{locale === "ko" ? "PROFILE MATCH" : "PROFILE MATCH"}</p><h2 id="ai-recommend-title">{locale === "ko" ? "AI로 나에게 맞는 기회 찾기" : "Find opportunities that fit you"}</h2><span>{locale === "ko" ? "내 POPOK 프로필을 바탕으로 지원할 만한 공고를 추천해드려요." : "Get rule-based recommendations based on your POPOK profile."}</span></div>
-          <button type="button" onClick={() => requireRecommendation("quick")}>{locale === "ko" ? "맞춤 기회 보기" : "See my matches"} →</button>
-        </section>
-
         <nav className={styles.quickChips} aria-label={locale === "ko" ? "빠른 탐색" : "Quick filters"}>
           {(["all","closing","new","my-region"] as QuickKey[]).map((key) => {
             const labels: Record<QuickKey, Record<Locale,string>> = { all:{ko:"전체",en:"All"}, closing:{ko:"🔥 마감 임박",en:"🔥 Closing soon"}, new:{ko:"✨ 신규",en:"✨ New"}, "my-region":{ko:"📍 내 지역",en:"📍 My region"}, recommended:{ko:"추천",en:"Recommended"} };
@@ -288,8 +259,8 @@ export default function OpportunitiesClient({ locale, initialOpportunities, init
           })}
         </nav>
 
-        <section aria-labelledby="quick-title" className={styles.section}>
-          <div className={styles.sectionHeading}><div><p>{t.quickKicker}</p><h2 id="quick-title">{t.quickTitle}</h2></div></div>
+        <details className={styles.categoryDetails}>
+          <summary>{t.quickTitle}</summary>
           <div className={styles.quickGrid}>
             {QUICK_CATEGORIES.map((item) => (
               <button key={item.key} type="button" onClick={() => selectFilter(item.key)} className={styles.quickCard} aria-label={item.title[locale]}>
@@ -297,10 +268,10 @@ export default function OpportunitiesClient({ locale, initialOpportunities, init
               </button>
             ))}
           </div>
-        </section>
+        </details>
 
         <section id="opportunity-list" aria-labelledby="list-title" className={styles.section}>
-          <div className={styles.sectionHeading}><div><p>{t.listKicker}</p><h2 id="list-title">{t.listTitle}</h2></div><span>{t.countSuffix(visible.length)}</span></div>
+          <div className={styles.sectionHeading}><div><h2 id="list-title">{quick === "recommended" ? (locale === "ko" ? "내 프로필 추천 공고" : "My matches") : t.listTitle}</h2></div><span>{t.countSuffix(visible.length)}</span></div>
 
           <div className={styles.toolbar}>
             <label className={styles.searchBox}>
@@ -363,6 +334,7 @@ export default function OpportunitiesClient({ locale, initialOpportunities, init
                 {item.summary && <p className={styles.summary}>{item.summary}</p>}
                 {genres.length > 0 && <div className={styles.genreTags}>{genres.slice(0, 3).map((g) => <span key={g}>{getArtGenreLabel(g, locale)}</span>)}</div>}
                 <dl className={styles.meta}>
+                  {Boolean(item.targetAudience?.length) && <div><dt>{locale === "ko" ? "지원 대상" : "Eligibility"}</dt><dd>{item.targetAudience?.join(" · ")}</dd></div>}
                   <div><dt>{t.regionMeta}</dt><dd>{item.location ?? "—"}</dd></div>
                   <div><dt>{t.periodMeta}</dt><dd>{period}</dd></div>
                   <div><dt>{t.deadlineMeta}</dt><dd><span className={deadline.expired ? styles.expired : styles.deadline}>{deadline.label}</span></dd></div>
