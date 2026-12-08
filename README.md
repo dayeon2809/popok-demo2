@@ -152,3 +152,9 @@ npm run dev
 npm run build
 npm run start
 ```
+
+## 해외 기회 공개 조회
+
+별도 서버 환경 변수 `POPOK_PUBLIC_OPPORTUNITY_API`를 설정하면 POPOK의 PostgreSQL 기반 공개 조회 계약에서 승인된 해외 공고를 읽습니다. `/opportunities?scope=international`은 해외 필터를 열며, 기존 국내 기회는 기존 Supabase 조회를 사용합니다. 메타데이터·정식 ID·공식 마감·지원 혜택은 공개 읽기 계약에서 제공됩니다. 설정이 비어 있으면 기존 국내 조회가 계속됩니다.
+
+`npm run test:opportunities`와 `npx tsc --noEmit --incremental false`로 확인합니다.

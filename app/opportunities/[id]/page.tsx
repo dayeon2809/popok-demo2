@@ -1,4 +1,8 @@
 import type { Metadata } from "next";
+import { cache } from "react";
+import { getGlobalOpportunity } from "@/lib/opportunities/globalRepository";
+import { mapGlobalOpportunity } from "@/lib/opportunities/card";
+import { deadlineInKorea, globalBenefits, safeGlobalLink, type GlobalOpportunity } from "@/lib/opportunities/global";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getPublicOpportunity } from "@/lib/opportunities/repository";
@@ -8,6 +12,10 @@ import styles from "./opportunityDetail.module.css";
 export const dynamic = "force-dynamic";
 
 type PageProps = { params: Promise<{ id: string }> };
+const globalById = cache(async (id:string) => {
+  try { return await getGlobalOpportunity(id); }
+  catch (error) { console.error("[overseas detail] query failed",error); return null; }
+});
 
 function formatDate(value?: string | null, includeTime = false) {
   if (!value) return null;
@@ -26,6 +34,8 @@ function lifecycleLabel(status?: string | null) {
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { id } = await params;
   try {
+    const overseas = await globalById(id);
+    if (overseas) return {title:`${overseas.title} | POPOK 기회`, description:overseas.summary};
     const item: any = await getPublicOpportunity(id);
     if (!item) return { title:"기회 공고 | POPOK" };
     return { title:`${item.title} | POPOK 기회`, description:item.summary || `${item.organization}의 공연예술 기회 공고입니다.` };
@@ -34,6 +44,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function OpportunityDetailPage({ params }: PageProps) {
   const { id } = await params;
+  const overseas = await globalById(id);
+  if (overseas) return <GlobalOpportunityDetail row={overseas} />;
   let item: any = null;
   try { item = await getPublicOpportunity(id); } catch (error) { console.error("[opportunity detail] query failed", error); }
   if (!item) notFound();
@@ -82,4 +94,38 @@ export default async function OpportunityDetailPage({ params }: PageProps) {
       </div>
     </div>
   </main>;
+}
+
+function GlobalOpportunityDetail({row}:{row:GlobalOpportunity}) {
+  const {details} = row;
+  const item = mapGlobalOpportunity(row,"ko");
+  const benefits = globalBenefits(details,"ko");
+  const day = row.deadline_local_date;
+  const displayTime = details.deadline_boundary === "end_of_day" ? "종료 자정" : details.deadline_local_time || "시간 미기재";
+  const localDeadline = day ? [day,displayTime,details.deadline_timezone].filter(Boolean).join(" · ") : "미확인";
+  const eligible = {eligible:"지원 가능", conditional:"조건부 지원 가능", unknown:"미확인"}[row.korea_eligibility];
+  const official = safeGlobalLink(row.official_url);
+  const apply = safeGlobalLink(details.application_url);
+  const facts = [
+    ["지역",item.location || "미확인"], ["지원 자격",details.target || "공식 원문 확인"], ["한국 예술가",eligible],
+    ["지원 단위",row.application_units.map((unit) => ({individual:"개인",group:"단체",work:"작품"}[unit] ?? unit)).join(" · ") || "미확인"],
+    ["지원 혜택",benefits.join(" · ") || "미확인"], ["자부담",details.own_costs || "미확인"],
+    ["현지 마감",localDeadline], ["한국 시간",deadlineInKorea(row.deadline_at) || "미확인"],
+    ["마지막 원문 확인",formatDate(details.verified_at,true) || "미확인"]
+  ];
+  return <main className={styles.page}><div className={styles.shell}>
+    <nav className={styles.breadcrumb} aria-label="현재 위치"><Link href="/opportunities?scope=international">해외 기회</Link><span aria-hidden="true">/</span><span>{item.typeLabel}</span></nav>
+    <header className={styles.hero}>
+      <div className={styles.badges}><span className={styles.type}>{item.typeLabel}</span></div>
+      <h1>{item.title}</h1><p className={styles.organization}>{item.organization}</p>
+      {item.summary && <p className={styles.lead}>{item.summary}</p>}
+    </header>
+    <section className={styles.factGrid} aria-label="해외 공고 핵심 정보">
+      {facts.map(([name,value]) => <div key={name}><span>{name}</span><strong>{value}</strong></div>)}
+    </section>
+    <aside className={styles.applyPanel} aria-label="지원 정보">
+      {apply && <a className={styles.primaryCta} href={apply} target="_blank" rel="noopener noreferrer">지원 페이지로 이동 <span aria-hidden="true">↗</span></a>}
+      {official && <a className={styles.secondaryCta} href={official} target="_blank" rel="noopener noreferrer">원문 공고 보기 <span aria-hidden="true">↗</span></a>}
+    </aside>
+  </div></main>;
 }
