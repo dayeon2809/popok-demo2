@@ -1,0 +1,22 @@
+name: Verify POPOK opportunity feed
+on:
+  pull_request:
+    branches: [feature/opportunity-platform-v2]
+  push:
+    branches: [feature/global-opportunity-feed]
+permissions:
+  contents: read
+jobs:
+  opportunities:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run test:opportunities
+      - run: npx tsc --noEmit --incremental false

@@ -1,5 +1,7 @@
 "use client";
 
+import { deadlineInKorea, globalBenefits, globalBenefitKinds, globalCountry, type GlobalBenefitKind, type OpportunityScope } from "@/lib/opportunities/global";
+
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -128,9 +130,14 @@ export function getDeadlineState(deadline: string | undefined, locale: Locale, n
   return { label: `D-${days}`, expired: false };
 }
 
-export default function OpportunitiesClient({ locale, initialOpportunities, initialUserId, viewerProfile }: { locale: Locale; initialOpportunities: Opportunity[]; initialUserId: string | null; viewerProfile: OpportunityViewerProfile | null }) {
+export default function OpportunitiesClient({ locale, initialOpportunities, initialUserId, viewerProfile, initialScope = "all" }: { initialScope?: OpportunityScope; locale: Locale; initialOpportunities: Opportunity[]; initialUserId: string | null; viewerProfile: OpportunityViewerProfile | null }) {
   const t = copy[locale];
   const router = useRouter();
+  const [scope,setScope] = useState(initialScope);
+  const [country,setCountry] = useState("");
+  const [regionGroup,setRegionGroup] = useState("");
+  const [koreanEligible,setKoreanEligible] = useState(false);
+  const [benefit,setBenefit] = useState<GlobalBenefitKind | "">("");
   const [filter, setFilter] = useState<FilterKey>("all");
   const [search, setSearch] = useState("");
   const [region, setRegion] = useState<(typeof REGION_FILTERS)[number]>("all");
@@ -152,7 +159,13 @@ export default function OpportunitiesClient({ locale, initialOpportunities, init
     supabase.auth.getUser().then(({ data }) => setUserId(data.user?.id ?? null));
   }, []);
 
+  const audienceLabels: Record<string, string> = locale === "ko"
+    ? {individual:"개인", group:"단체", work:"작품"}
+    : {individual:"Individual", group:"Group", work:"Work"};
   const audienceOptions = useMemo(() => Array.from(new Set(initialOpportunities.flatMap((i) => i.targetAudience || []))).sort(), [initialOpportunities]);
+  const countries = useMemo(() => [...new Set(initialOpportunities.map((item) => item.country).filter((v):v is string => !!v))].sort(),[initialOpportunities]);
+  const regions = useMemo(() => [...new Set(initialOpportunities.map((item) => item.regionGroup).filter((v):v is string => !!v))].sort(),[initialOpportunities]);
+  const l = (ko:string,en:string) => locale === "ko" ? ko : en;
   const closingSoonCount = useMemo(() => initialOpportunities.filter((i) => i.isClosingSoon).length, [initialOpportunities]);
   const auditionCount = useMemo(() => initialOpportunities.filter((i) => i.category === "actor").length, [initialOpportunities]);
   const grantCount = useMemo(() => initialOpportunities.filter((i) => i.category === "grant" || i.category === "residency").length, [initialOpportunities]);
@@ -160,18 +173,23 @@ export default function OpportunitiesClient({ locale, initialOpportunities, init
   const scored = useMemo(() => initialOpportunities.map((item) => ({ item, score: recommendationScore(item, viewerProfile) })), [initialOpportunities, viewerProfile]);
   const visible = useMemo(() => scored.filter(({ item, score }) => {
     const deadline = getDeadlineState(item.deadline, locale);
+    if (scope !== "all" && (item.scope ?? "domestic") !== scope) return false;
+    if (scope !== "domestic" && ((country && item.country !== country) || (regionGroup && item.regionGroup !== regionGroup) ||
+      (koreanEligible && !["eligible","conditional"].includes(item.koreaEligibility ?? "")) ||
+      (benefit && item.globalDetails?.benefits?.[benefit]?.confirmed !== true))) return false;
     if (!matchesFilter(item, filter)) return false;
-    if (region !== "all" && normalizeRegion(item.location) !== region) return false;
+    if (scope !== "international" && region !== "all" && normalizeRegion(item.location) !== region) return false;
     if (genre !== "all") {
       const genres = item.artGenres || [];
       if (genre === "other" ? genres.some((value) => ["dance","music","theatre_musical","traditional","interdisciplinary"].includes(value)) : !genres.includes(genre)) return false;
     }
     if (opportunityType !== "all" && (opportunityType === "other" ? ["grant","open_call","audition","residency","education","job"].includes(item.opportunityType || "") : item.opportunityType !== opportunityType)) return false;
     if (audience !== "all" && !(item.targetAudience || []).includes(audience)) return false;
-    if (status === "open" && deadline.expired) return false;
-    if (status === "closed" && !deadline.expired) return false;
+    const expired = item.exactDeadline ? Date.parse(item.exactDeadline) <= Date.now() : deadline.expired;
+    if (status === "open" && expired) return false;
+    if (status === "closed" && !expired) return false;
     const daysOld = Math.floor((Date.now() - new Date(item.createdAt).getTime()) / 86400000);
-    if (quick === "closing" && (!item.isClosingSoon || deadline.expired)) return false;
+    if (quick === "closing" && (!item.isClosingSoon || expired)) return false;
     if (quick === "new" && (daysOld < 0 || daysOld > 7)) return false;
     if (quick === "my-region" && (!viewerProfile?.region || normalizeRegion(item.location) !== normalizeRegion(viewerProfile.region))) return false;
     if (quick === "recommended" && (score === null || score <= 0)) return false;
@@ -180,16 +198,16 @@ export default function OpportunitiesClient({ locale, initialOpportunities, init
   }).sort((a, b) => {
     if (sort === "recommended") return (b.score ?? -1) - (a.score ?? -1);
     if (sort === "deadline" || sort === "deadline-late") {
-      const aTime = a.item.deadline ? new Date(a.item.deadline).getTime() : (sort === "deadline" ? Infinity : -Infinity);
-      const bTime = b.item.deadline ? new Date(b.item.deadline).getTime() : (sort === "deadline" ? Infinity : -Infinity);
+      const aTime = a.item.deadline ? new Date(a.item.exactDeadline ?? a.item.deadline).getTime() : (sort === "deadline" ? Infinity : -Infinity);
+      const bTime = b.item.deadline ? new Date(b.item.exactDeadline ?? b.item.deadline).getTime() : (sort === "deadline" ? Infinity : -Infinity);
       return sort === "deadline" ? aTime - bTime : bTime - aTime;
     }
     return new Date(b.item.createdAt).getTime() - new Date(a.item.createdAt).getTime();
-  }), [scored, filter, region, genre, opportunityType, audience, status, search, locale, quick, sort, viewerProfile]);
+  }), [scored, scope, country, regionGroup, koreanEligible, benefit, filter, region, genre, opportunityType, audience, status, search, locale, quick, sort, viewerProfile]);
 
-  useEffect(() => setVisibleCount(PAGE_SIZE), [filter, region, genre, opportunityType, audience, status, search, quick, sort]);
+  useEffect(() => setVisibleCount(PAGE_SIZE), [scope, country, regionGroup, koreanEligible, benefit, filter, region, genre, opportunityType, audience, status, search, quick, sort]);
 
-  const activeFilterCount = (region !== "all" ? 1 : 0) + (genre !== "all" ? 1 : 0) + (opportunityType !== "all" ? 1 : 0) + (audience !== "all" ? 1 : 0) + (status !== "all" ? 1 : 0);
+  const activeFilterCount = [country,regionGroup,koreanEligible,benefit].filter(Boolean).length + (region !== "all" ? 1 : 0) + (genre !== "all" ? 1 : 0) + (opportunityType !== "all" ? 1 : 0) + (audience !== "all" ? 1 : 0) + (status !== "all" ? 1 : 0);
 
   const selectFilter = (next: FilterKey) => {
     setFilter(next);
@@ -197,7 +215,7 @@ export default function OpportunitiesClient({ locale, initialOpportunities, init
     document.getElementById("opportunity-list")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
-  const resetFilters = () => { setRegion("all"); setGenre("all"); setOpportunityType("all"); setAudience("all"); setStatus("all"); setQuick("all"); setSort("newest"); setSearch(""); };
+  const resetFilters = () => { setCountry(""); setRegionGroup(""); setKoreanEligible(false); setBenefit(""); setRegion("all"); setGenre("all"); setOpportunityType("all"); setAudience("all"); setStatus("all"); setQuick("all"); setSort("newest"); setSearch(""); };
 
   const requireRecommendation = (mode: "quick" | "sort") => {
     if (!userId) { router.push(`/auth?redirect=${encodeURIComponent(locale === "en" ? "/en/opportunities" : "/opportunities")}`); return; }
@@ -313,6 +331,13 @@ export default function OpportunitiesClient({ locale, initialOpportunities, init
             <label className={styles.sortBox}><span className="sr-only">{locale === "ko" ? "정렬" : "Sort"}</span><select value={sort} onChange={(event) => event.target.value === "recommended" ? requireRecommendation("sort") : setSort(event.target.value as SortKey)}><option value="newest">{locale === "ko" ? "최신 등록순" : "Newest"}</option><option value="deadline">{locale === "ko" ? "마감 임박순" : "Deadline soon"}</option><option value="deadline-late">{locale === "ko" ? "마감일 늦은순" : "Latest deadline"}</option><option value="recommended">{locale === "ko" ? "추천순" : "Recommended"}</option></select></label>
           </div>
 
+          <div className={styles.filters} role="group" aria-label={l("기회 범위","Opportunity scope")}>
+            {(["all","domestic","international"] as const).map((key) => <button type="button" key={key}
+              className={scope === key ? styles.activeFilter : ""} aria-pressed={scope === key}
+              onClick={() => { setScope(key); setRegion("all"); setCountry(""); setRegionGroup(""); setKoreanEligible(false); setBenefit(""); setAudience("all"); }}>
+              {{all:l("전체 기회","All opportunities"),domestic:l("국내 기회","Domestic"),international:l("해외 기회","International")}[key]}
+            </button>)}
+          </div>
           <div className={styles.filterRows}>
             <div><strong>{locale === "ko" ? "분야" : "Genre"}</strong><div className={styles.filters} role="group" aria-label={locale === "ko" ? "분야" : "Genre"}>{GENRE_FILTERS.map((key) => <button key={key} type="button" onClick={() => setGenre(key)} className={genre === key ? styles.activeFilter : ""} aria-pressed={genre === key}>{genreCopy[key][locale]}</button>)}</div></div>
             <div><strong>{locale === "ko" ? "공고 유형" : "Type"}</strong><div className={styles.filters} role="group" aria-label={locale === "ko" ? "공고 유형" : "Type"}>{TYPE_FILTERS.map((key) => <button key={key} type="button" onClick={() => setOpportunityType(key)} className={opportunityType === key ? styles.activeFilter : ""} aria-pressed={opportunityType === key}>{typeCopy[key][locale]}</button>)}</div></div>
@@ -320,16 +345,22 @@ export default function OpportunitiesClient({ locale, initialOpportunities, init
 
           <div id="opportunity-filter-panel" className={`${styles.secondaryFilters} ${panelOpen ? styles.panelOpen : ""}`}>
             <div className={styles.filterPanelHeader}><h2>{t.moreFilters}</h2><button type="button" onClick={() => setPanelOpen(false)} aria-label={t.closeFilters}>✕</button></div>
-            <label>{t.regionLabel}
+            {scope !== "international" && <label>{t.regionLabel}
               <select value={region} onChange={(e) => setRegion(e.target.value as (typeof REGION_FILTERS)[number])}>
                 <option value="all">{t.regionAll}</option>
                 {REGION_FILTERS.filter((r) => r !== "all").map((r) => <option key={r} value={r}>{regionCopy[r][locale]}</option>)}
               </select>
-            </label>
+            </label>}
+            {scope !== "domestic" && <>
+              <label>{l("국가","Country")}<select value={country} onChange={(e) => setCountry(e.target.value)}><option value="">{l("모든 국가","All countries")}</option>{countries.map((code) => <option key={code} value={code}>{globalCountry(code,locale)}</option>)}</select></label>
+              <label>{l("해외 지역","International region")}<select value={regionGroup} onChange={(e) => setRegionGroup(e.target.value)}><option value="">{l("모든 지역","All regions")}</option>{regions.map((value) => <option key={value}>{value}</option>)}</select></label>
+              <label>{l("경제적 지원","Funding")}<select value={benefit} onChange={(e) => setBenefit(e.target.value as GlobalBenefitKind | "")}><option value="">{l("모든 혜택","All benefits")}</option>{globalBenefitKinds.map((kind) => <option key={kind} value={kind}>{globalBenefits({benefits:{[kind]:{confirmed:true}}},locale)[0]}</option>)}</select></label>
+              <label><input type="checkbox" checked={koreanEligible} onChange={(e) => setKoreanEligible(e.target.checked)} /> {l("한국 예술가 지원 가능·조건부","Eligible for Korean artists")}</label>
+            </>}
             <label>{t.audienceLabel}
               <select value={audience} onChange={(e) => setAudience(e.target.value)}>
                 <option value="all">{t.audienceAll}</option>
-                {audienceOptions.map((a) => <option key={a} value={a}>{a}</option>)}
+                {audienceOptions.map((a) => <option key={a} value={a}>{audienceLabels[a] ?? a}</option>)}
               </select>
             </label>
             <label>{t.statusLabel}
@@ -350,6 +381,7 @@ export default function OpportunitiesClient({ locale, initialOpportunities, init
             {visible.slice(0, visibleCount).map(({ item, score }) => {
               const deadline = getDeadlineState(item.deadline, locale);
               const genres = (item.artGenres || []).filter((g) => g !== "all");
+              const hasApplicationPeriod = item.scope !== "international" || Boolean(item.applicationStartAt);
               const period = item.applicationStartAt && item.deadline ? `${item.applicationStartAt.replaceAll("-", ".")} – ${item.deadline.replaceAll("-", ".")}` : item.deadline ? t.deadlineFrom(item.deadline.replaceAll("-", ".")) : t.announcedLater;
               return <article key={item.id} className={styles.opportunityCard}>
                 <div className={styles.cardTop}>
@@ -360,12 +392,14 @@ export default function OpportunitiesClient({ locale, initialOpportunities, init
                 </div>
                 <h3>{item.title}</h3>
                 <p className={styles.organization}>{item.organization}</p>
+                {item.scope === "international" && item.thumbnailUrl && <div role="img" aria-label={l("공식 공고 이미지","Official call image")} className={styles.globalThumbnail} style={{backgroundImage:`url(${JSON.stringify(item.thumbnailUrl)})`}} />}
                 {item.summary && <p className={styles.summary}>{item.summary}</p>}
+                {item.globalDetails && <div className={styles.genreTags}>{globalBenefits(item.globalDetails,locale).map((value) => <span key={value}>{value}</span>)}</div>}
                 {genres.length > 0 && <div className={styles.genreTags}>{genres.slice(0, 3).map((g) => <span key={g}>{getArtGenreLabel(g, locale)}</span>)}</div>}
                 <dl className={styles.meta}>
                   <div><dt>{t.regionMeta}</dt><dd>{item.location ?? "—"}</dd></div>
-                  <div><dt>{t.periodMeta}</dt><dd>{period}</dd></div>
-                  <div><dt>{t.deadlineMeta}</dt><dd><span className={deadline.expired ? styles.expired : styles.deadline}>{deadline.label}</span></dd></div>
+                  {hasApplicationPeriod && <div><dt>{t.periodMeta}</dt><dd>{period}</dd></div>}
+                  <div><dt>{t.deadlineMeta}</dt><dd><span className={deadline.expired ? styles.expired : styles.deadline}>{item.scope === "international" && item.exactDeadline ? `${deadlineInKorea(item.exactDeadline)} · ${deadline.label}` : deadline.label}</span></dd></div>
                 </dl>
                 <button type="button" className={styles.detailButton} onClick={() => openOpportunity(item)}>{item.sourceUrl?.startsWith("/") ? t.detail : item.sourceUrl ? t.viewSource : deadline.expired ? t.viewClosed : t.detail}</button>
               </article>;

@@ -169,3 +169,11 @@
   .hero{padding:64px 18px}
   .hero h1{font-size:clamp(2.2rem,10vw,3.25rem)}
 }
+
+.globalThumbnail {
+  min-height: 7rem;
+  aspect-ratio: 16 / 7;
+  background-size: cover;
+  background-position: center;
+  border-radius: .5rem;
+}

@@ -1,3 +1,5 @@
+import type {GlobalDetails,GlobalOpportunity} from "./global";
+
 export type OpportunityCategory =
   | "actor"
   | "music"
@@ -11,6 +13,12 @@ export type OpportunityCategory =
 export type Opportunity = {
   id: string;
   category: OpportunityCategory;
+  scope?: "domestic" | "international";
+  country?: string;
+  regionGroup?: string;
+  koreaEligibility?: GlobalOpportunity["korea_eligibility"];
+  globalDetails?: GlobalDetails;
+  exactDeadline?: string;
   typeLabel: string;
   title: string;
   organization: string;
