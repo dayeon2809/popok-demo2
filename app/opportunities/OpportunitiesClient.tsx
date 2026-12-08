@@ -159,6 +159,9 @@ export default function OpportunitiesClient({ locale, initialOpportunities, init
     supabase.auth.getUser().then(({ data }) => setUserId(data.user?.id ?? null));
   }, []);
 
+  const audienceLabels: Record<string, string> = locale === "ko"
+    ? {individual:"개인", group:"단체", work:"작품"}
+    : {individual:"Individual", group:"Group", work:"Work"};
   const audienceOptions = useMemo(() => Array.from(new Set(initialOpportunities.flatMap((i) => i.targetAudience || []))).sort(), [initialOpportunities]);
   const countries = useMemo(() => [...new Set(initialOpportunities.map((item) => item.country).filter((v):v is string => !!v))].sort(),[initialOpportunities]);
   const regions = useMemo(() => [...new Set(initialOpportunities.map((item) => item.regionGroup).filter((v):v is string => !!v))].sort(),[initialOpportunities]);
@@ -357,7 +360,7 @@ export default function OpportunitiesClient({ locale, initialOpportunities, init
             <label>{t.audienceLabel}
               <select value={audience} onChange={(e) => setAudience(e.target.value)}>
                 <option value="all">{t.audienceAll}</option>
-                {audienceOptions.map((a) => <option key={a} value={a}>{a}</option>)}
+                {audienceOptions.map((a) => <option key={a} value={a}>{audienceLabels[a] ?? a}</option>)}
               </select>
             </label>
             <label>{t.statusLabel}
@@ -378,6 +381,7 @@ export default function OpportunitiesClient({ locale, initialOpportunities, init
             {visible.slice(0, visibleCount).map(({ item, score }) => {
               const deadline = getDeadlineState(item.deadline, locale);
               const genres = (item.artGenres || []).filter((g) => g !== "all");
+              const hasApplicationPeriod = item.scope !== "international" || Boolean(item.applicationStartAt);
               const period = item.applicationStartAt && item.deadline ? `${item.applicationStartAt.replaceAll("-", ".")} – ${item.deadline.replaceAll("-", ".")}` : item.deadline ? t.deadlineFrom(item.deadline.replaceAll("-", ".")) : t.announcedLater;
               return <article key={item.id} className={styles.opportunityCard}>
                 <div className={styles.cardTop}>
@@ -394,7 +398,7 @@ export default function OpportunitiesClient({ locale, initialOpportunities, init
                 {genres.length > 0 && <div className={styles.genreTags}>{genres.slice(0, 3).map((g) => <span key={g}>{getArtGenreLabel(g, locale)}</span>)}</div>}
                 <dl className={styles.meta}>
                   <div><dt>{t.regionMeta}</dt><dd>{item.location ?? "—"}</dd></div>
-                  <div><dt>{t.periodMeta}</dt><dd>{period}</dd></div>
+                  {hasApplicationPeriod && <div><dt>{t.periodMeta}</dt><dd>{period}</dd></div>}
                   <div><dt>{t.deadlineMeta}</dt><dd><span className={deadline.expired ? styles.expired : styles.deadline}>{item.scope === "international" && item.exactDeadline ? `${deadlineInKorea(item.exactDeadline)} · ${deadline.label}` : deadline.label}</span></dd></div>
                 </dl>
                 <button type="button" className={styles.detailButton} onClick={() => openOpportunity(item)}>{item.sourceUrl?.startsWith("/") ? t.detail : item.sourceUrl ? t.viewSource : deadline.expired ? t.viewClosed : t.detail}</button>
